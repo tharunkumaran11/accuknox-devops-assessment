@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wisecow-nginx
+  namespace: wisecow
+data:
+  default.conf: |
+    server {
+        listen 443 ssl;
+        server_name localhost;
+
+        ssl_certificate /etc/nginx/tls/tls.crt;
+        ssl_certificate_key /etc/nginx/tls/tls.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+        location / {
+            proxy_pass http://wisecow:80;
+            proxy_http_version 1.0;
+            proxy_set_header Connection close;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Proto https;
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wisecow-https
+  namespace: wisecow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wisecow-https
+  template:
+    metadata:
+      labels:
+        app: wisecow-https
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:stable
+          ports:
+            - containerPort: 443
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tls
+              mountPath: /etc/nginx/tls
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wisecow-nginx
+        - name: tls
+          secret:
+            secretName: wisecow-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wisecow-https
+  namespace: wisecow
+spec:
+  selector:
+    app: wisecow-https
+  ports:
+    - port: 443
+      targetPort: 443
