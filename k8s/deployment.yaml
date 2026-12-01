@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: wisecow
-          image: tharunm11/wisecow:v1
+          image: tharunm11/wisecow:d7b19a305704e104ae738174002e6de6f7c5d78d
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 4499
