@@ -1,4 +1,4 @@
-name: Build and push Wisecow
+name: Test, build and deploy Wisecow
 
 on:
   push:
@@ -11,10 +11,13 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
 
     steps:
       - name: Download source
         uses: actions/checkout@v4
+
       - name: Install Python dependency
         run: |
           sudo apt-get update
@@ -34,8 +37,45 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push image
+        id: image
         uses: docker/build-push-action@v6
         with:
           context: .
           push: ${{ github.event_name != 'pull_request' }}
           tags: tharunm11/wisecow:${{ github.sha }}
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, wisecow-deploy]
+    timeout-minutes: 10
+    concurrency:
+      group: wisecow-deployment
+      cancel-in-progress: false
+
+    env:
+      IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+
+    steps:
+      - name: Deploy the exact image built
+        shell: bash
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$HOME/.config/wisecow/deploy-config.json"
+
+          if [[ ! "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Invalid or missing image digest"
+            exit 1
+          fi
+
+          kubectl -n wisecow set image deployment/wisecow \
+            "wisecow=tharunm11/wisecow@$IMAGE_DIGEST"
+
+          kubectl -n wisecow rollout status deployment/wisecow \
+            --timeout=180s
+
+          ACTUAL_IMAGE=$(kubectl -n wisecow get deployment wisecow \
+            -o jsonpath='{.spec.template.spec.containers[0].image}')
+
+          test "$ACTUAL_IMAGE" = "tharunm11/wisecow@$IMAGE_DIGEST"
+          echo "Deployment completed with the expected image."
